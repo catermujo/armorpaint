@@ -8,6 +8,8 @@
 #include <objc/runtime.h>
 #include <stdbool.h>
 
+static bool background_run(void);
+
 struct window_data {
 	id   handle;
 	id   view;
@@ -694,7 +696,9 @@ static void create_window(iron_window_options_t *options) {
 	windows[0].handle = window;
 	windows[0].view   = view;
 
-	[window makeKeyAndOrderFront:nil];
+	if (!background_run()) {
+		[window makeKeyAndOrderFront:nil];
+	}
 
 	if (options->mode == IRON_WINDOW_MODE_FULLSCREEN) {
 		[window toggleFullScreen:nil];
@@ -740,13 +744,31 @@ static void add_menubar(void) {
 	[NSApp setMainMenu:menubar];
 }
 
+extern int    _argc;
+extern char **_argv;
+
+// A --background run works without showing its window and leaves the focus with the active app.
+static bool background_run(void) {
+	for (int i = 1; i < _argc; ++i) {
+		if (strcmp(_argv[i], "--background") == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void iron_init(iron_window_options_t *win) {
 	init_key_translation();
 	@autoreleasepool {
 		myapp = [IronApplication sharedApplication];
 		[myapp finishLaunching];
-		[[NSRunningApplication currentApplication] activateWithOptions:(NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps)];
-		NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+		if (background_run()) {
+			NSApp.activationPolicy = NSApplicationActivationPolicyAccessory;
+		}
+		else {
+			[[NSRunningApplication currentApplication] activateWithOptions:(NSApplicationActivateAllWindows | NSApplicationActivateIgnoringOtherApps)];
+			NSApp.activationPolicy = NSApplicationActivationPolicyRegular;
+		}
 		add_menubar();
 
 #ifdef WITH_GAMEPAD
