@@ -275,6 +275,19 @@ void iron_window_move(int x, int y) {
 	XMoveWindow(x11_ctx.display, window->window, x, y);
 }
 
+extern int    _argc;
+extern char **_argv;
+
+// A --background run works without mapping its window or taking focus.
+static bool background_run(void) {
+	for (int i = 1; i < _argc; ++i) {
+		if (strcmp(_argv[i], "--background") == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
 void iron_window_change_mode(iron_window_mode_t mode) {
 	struct iron_x11_window *window = &x11_ctx.windows[0];
 	if (mode == window->mode) {
@@ -290,9 +303,11 @@ void iron_window_change_mode(iron_window_mode_t mode) {
 	xev.xclient.data.l[0]    = mode == IRON_WINDOW_MODE_FULLSCREEN ? 1 : 0;
 	xev.xclient.data.l[1]    = NET_WM_STATE_FULLSCREEN;
 	xev.xclient.data.l[2]    = 0;
-	XMapWindow(x11_ctx.display, window->window);
-	XSendEvent(x11_ctx.display, DefaultRootWindow(x11_ctx.display), False, SubstructureRedirectMask | SubstructureNotifyMask, &xev);
-	XFlush(x11_ctx.display);
+	if (!background_run()) {
+		XMapWindow(x11_ctx.display, window->window);
+		XSendEvent(x11_ctx.display, DefaultRootWindow(x11_ctx.display), False, SubstructureRedirectMask | SubstructureNotifyMask, &xev);
+		XFlush(x11_ctx.display);
+	}
 }
 
 int iron_window_display() {
@@ -311,6 +326,9 @@ void iron_window_destroy() {
 }
 
 void iron_window_show() {
+	if (background_run()) {
+		return;
+	}
 	struct iron_x11_window *window = &x11_ctx.windows[0];
 	XMapWindow(x11_ctx.display, window->window);
 }
@@ -365,12 +383,14 @@ void iron_window_create(iron_window_options_t *win) {
 	XSetLocaleModifiers("@im=none");
 	window->xInputMethod  = XOpenIM(x11_ctx.display, NULL, NULL, NULL);
 	window->xInputContext = XCreateIC(window->xInputMethod, XNInputStyle, XIMPreeditNothing | XIMStatusNothing, XNClientWindow, window->window, NULL);
-	XSetICFocus(window->xInputContext);
+	if (!background_run()) {
+		XSetICFocus(window->xInputContext);
+	}
 
 	window->mode = IRON_WINDOW_MODE_WINDOW;
 	iron_window_change_mode(win->mode);
 
-	if (win->visible) {
+	if (win->visible && !background_run()) {
 		XMapWindow(x11_ctx.display, window->window);
 	}
 
